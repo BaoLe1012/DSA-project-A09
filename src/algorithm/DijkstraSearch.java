@@ -9,7 +9,7 @@ public class DijkstraSearch implements PathfindingStrategy {
     public String getName() { return "Dijkstra Search (Oracle)"; }
 
     @Override
-    public SearchResult findPath(GridMap map) {
-        return AStarSearch.search(map, false);
+    public SearchResult findPath(GridMap map, int startR, int startC, int goalR, int goalC) {
+        return AStarSearch.search(map, startR, startC, goalR, goalC, false);
     }
 }

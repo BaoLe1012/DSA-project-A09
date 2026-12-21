@@ -31,11 +31,11 @@ public class AStarSearch implements PathfindingStrategy {
     public String getName() { return "A* Search"; }
 
     @Override
-    public SearchResult findPath(GridMap map) {
-        return search(map, true);
+    public SearchResult findPath(GridMap map, int startR, int startC, int goalR, int goalC) {
+        return search(map, startR, startC, goalR, goalC, true);
     }
 
-    static SearchResult search(GridMap map, boolean useHeuristic) {
+    static SearchResult search(GridMap map, int startR, int startC, int goalR, int goalC, boolean useHeuristic) {
         long startTime = System.nanoTime();
         SearchResult result = new SearchResult();
 

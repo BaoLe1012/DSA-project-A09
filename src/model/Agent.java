@@ -3,16 +3,21 @@ package model;
 import java.awt.Point;
 import java.util.ArrayList;
 import java.util.List;
+import java.awt.Color;
 
 public class Agent {
     public final int id;
     public int r, c;
     public int goalR, goalC;
+    public Color color = new Color(42, 157, 143);
+
     public List<Point> path = new ArrayList<>();
+    public List<Point> traveledPath = new ArrayList<>();
+    public SearchResult lastSearchResult = new SearchResult();
     public int pathIndex = 0;
     public boolean needsReplan = true;
 
-    public Agent(int id, int startR, int startC, int goalR, int goalC) {
+    public Agent(int id, int startR, int startC, int goalR, int goalC, Color color) {
         this.id = id;
         this.r = startR;
         this.c = startC;
@@ -49,6 +54,7 @@ public class Agent {
         Point p = path.get(pathIndex++);
         r = p.y;
         c = p.x;
+        traveledPath.add(p);
         return true;
     }
 
