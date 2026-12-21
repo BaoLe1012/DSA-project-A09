@@ -1,12 +1,19 @@
 package model;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Queue;
 import java.util.Random;
 
 /**
  * Dynamic 2D GridMap supporting live resizing (up to 500x500+),
  * block/unblock operations, positive integer terrain weights,
- * preset reproducible game maps, and ASCII/CSV import-export.
+ * preset reproducible game maps, landmark overlays, and ASCII/CSV import-export.
  */
 public class GridMap {
     public int rows, cols;
@@ -14,9 +21,25 @@ public class GridMap {
     private int[] customCosts; // 0 means use Terrain default cost; >0 overrides walkable weight
     public int startR = 2, startC = 2;
     public int goalR = 20, goalC = 32;
+    private final List<Landmark> landmarks = new ArrayList<>();
 
     public GridMap(int rows, int cols) {
         resize(rows, cols);
+    }
+
+    public List<Landmark> getLandmarks() {
+        return Collections.unmodifiableList(landmarks);
+    }
+
+    public void clearLandmarks() {
+        landmarks.clear();
+    }
+
+    public void setLandmarks(List<Landmark> items) {
+        landmarks.clear();
+        if (items != null) {
+            landmarks.addAll(items);
+        }
     }
 
     public void resize(int newRows, int newCols) {
@@ -27,6 +50,7 @@ public class GridMap {
         this.cols = newCols;
         this.cells = new Terrain[newRows * newCols];
         this.customCosts = new int[newRows * newCols];
+        this.landmarks.clear();
         Arrays.fill(this.cells, Terrain.GRASS);
 
         this.startR = Math.min(2, newRows - 1);
@@ -47,6 +71,7 @@ public class GridMap {
     public void reset() {
         Arrays.fill(this.cells, Terrain.GRASS);
         Arrays.fill(this.customCosts, 0);
+        this.landmarks.clear();
     }
 
     public int idx(int r, int c) { return r * cols + c; }
@@ -261,6 +286,192 @@ public class GridMap {
                 }
             }
         }
+    }
+
+    /** Loads the 500x500 VNU-HCM Urban Area (Khu do thi DHQG) map with university campus landmarks. */
+    public void loadDhQgScenario() {
+        loadCampusCsvScenario("assets/maps/khu_do_thi_dhqg_500x500.csv", "HCMUS", "UIT");
+    }
+
+    private void loadCampusCsvScenario(String csvPath, String defaultFromId, String defaultToId) {
+        loadFromCsvFile(csvPath);
+        List<Landmark> loaded = Landmark.loadFromCsv(this, "assets/maps/universities.csv");
+        setLandmarks(loaded);
+
+        Landmark from = findLandmarkById(defaultFromId);
+        Landmark to = findLandmarkById(defaultToId);
+        if (from == null && !landmarks.isEmpty()) from = landmarks.get(0);
+        if (to == null && landmarks.size() >= 2) to = landmarks.get(1);
+
+        if (from != null) {
+            startR = from.roadRow;
+            startC = from.roadCol;
+        }
+        if (to != null) {
+            goalR = to.roadRow;
+            goalC = to.roadCol;
+        }
+    }
+
+    public Landmark findLandmarkById(String id) {
+        if (id == null) return null;
+        for (Landmark lm : landmarks) {
+            if (lm.id.equalsIgnoreCase(id)) {
+                return lm;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Fast streaming CSV grid loader for large maps (such as 500x500 terrain rasters)
+     * without forcing corner cells to walkable when S/G tokens are absent.
+     */
+    public void loadFromCsvFile(String relativePath) {
+        List<String> lines = new ArrayList<>(512);
+        try (BufferedReader br = Landmark.openUtf8Reader(relativePath)) {
+            if (br == null) {
+                throw new IllegalArgumentException("Map CSV file not found: " + relativePath);
+            }
+            String line;
+            while ((line = br.readLine()) != null) {
+                String trimmed = line.trim();
+                if (!trimmed.isEmpty() && !trimmed.startsWith("//")) {
+                    lines.add(trimmed);
+                }
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to load CSV map " + relativePath + ": " + e.getMessage(), e);
+        }
+
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("Map CSV file is empty: " + relativePath);
+        }
+
+        int newRows = lines.size();
+        int newCols = countCsvColumns(lines.get(0));
+        resize(newRows, newCols);
+
+        boolean foundS = false;
+        boolean foundG = false;
+        for (int r = 0; r < newRows; r++) {
+            String rowStr = lines.get(r);
+            int len = rowStr.length();
+            int c = 0;
+            int pos = 0;
+            while (pos < len && c < newCols) {
+                int comma = rowStr.indexOf(',', pos);
+                if (comma < 0) comma = len;
+                int s = pos;
+                int e = comma;
+                while (s < e && rowStr.charAt(s) <= ' ') s++;
+                while (e > s && rowStr.charAt(e - 1) <= ' ') e--;
+
+                if (s < e) {
+                    char first = rowStr.charAt(s);
+                    if (e - s == 1 && (first == 'S' || first == 's')) {
+                        cells[idx(r, c)] = Terrain.GRASS;
+                        startR = r;
+                        startC = c;
+                        foundS = true;
+                    } else if (e - s == 1 && (first == 'G' || first == 'g')) {
+                        cells[idx(r, c)] = Terrain.GRASS;
+                        goalR = r;
+                        goalC = c;
+                        foundG = true;
+                    } else {
+                        int val = parseFastInt(rowStr, s, e);
+                        setCustomWeight(r, c, val);
+                    }
+                }
+                c++;
+                pos = comma + 1;
+            }
+        }
+
+        if (!foundS) {
+            int[] s = findNearestWalkable(newRows / 3, newCols / 3, true);
+            startR = s[0];
+            startC = s[1];
+        }
+        if (!foundG) {
+            int[] g = findNearestWalkable((newRows * 2) / 3, (newCols * 2) / 3, true);
+            goalR = g[0];
+            goalC = g[1];
+        }
+    }
+
+    private static int countCsvColumns(String line) {
+        int cols = 1;
+        for (int i = 0; i < line.length(); i++) {
+            if (line.charAt(i) == ',') cols++;
+        }
+        return cols;
+    }
+
+    private static int parseFastInt(String s, int start, int end) {
+        int sign = 1;
+        int i = start;
+        if (s.charAt(i) == '-') {
+            sign = -1;
+            i++;
+        } else if (s.charAt(i) == '+') {
+            i++;
+        }
+        int acc = 0;
+        for (; i < end; i++) {
+            char ch = s.charAt(i);
+            if (ch < '0' || ch > '9') return -1;
+            acc = acc * 10 + (ch - '0');
+        }
+        return sign * acc;
+    }
+
+    /**
+     * Breadth-first search snapping (targetR, targetC) to the nearest walkable cell.
+     * When {@code preferUnitCostRoad} is true, searches for a unit-cost road cell (cost == 1) first.
+     */
+    public int[] findNearestWalkable(int targetR, int targetC, boolean preferUnitCostRoad) {
+        int sr = Math.max(0, Math.min(rows - 1, targetR));
+        int sc = Math.max(0, Math.min(cols - 1, targetC));
+        if (preferUnitCostRoad && getCost(sr, sc) == 1) {
+            return new int[]{sr, sc};
+        }
+        if (!preferUnitCostRoad && !isBlocked(sr, sc)) {
+            return new int[]{sr, sc};
+        }
+
+        boolean[] seen = new boolean[rows * cols];
+        Queue<int[]> q = new ArrayDeque<>();
+        q.add(new int[]{sr, sc});
+        seen[idx(sr, sc)] = true;
+        int[] fallbackWalkable = null;
+        int[][] dirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+
+        while (!q.isEmpty()) {
+            int[] cur = q.poll();
+            int r = cur[0], c = cur[1];
+            int cost = getCost(r, c);
+            if (cost > 0) {
+                if (!preferUnitCostRoad || cost == 1) {
+                    return cur;
+                }
+                if (fallbackWalkable == null) {
+                    fallbackWalkable = cur;
+                }
+            }
+            for (int[] d : dirs) {
+                int nr = r + d[0], nc = c + d[1];
+                if (inBounds(nr, nc)) {
+                    int ni = idx(nr, nc);
+                    if (!seen[ni]) {
+                        seen[ni] = true;
+                        q.add(new int[]{nr, nc});
+                    }
+                }
+            }
+        }
+        return fallbackWalkable != null ? fallbackWalkable : new int[]{sr, sc};
     }
 
     /** Exports current grid to CSV format (weights: 1=Grass, 4=Water, -1=Blocked, S=Start, G=Goal). */

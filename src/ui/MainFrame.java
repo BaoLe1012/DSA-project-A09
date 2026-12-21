@@ -1,6 +1,7 @@
 package ui;
 
 import model.GridMap;
+import model.Landmark;
 import model.SearchResult;
 import simulation.SimulationEngine;
 import ui.MapPanel.Tool;
@@ -12,6 +13,11 @@ import java.awt.event.KeyEvent;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Main Game Sandbox Window connecting the Interactive MapPanel,
@@ -35,6 +41,12 @@ public class MainFrame extends JFrame {
     private final JComboBox<String> presetCombo;
     private final JComboBox<String> sizeCombo;
     private boolean suppressComboEvents = false;
+
+    private final JPanel campusRouteBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+    private final JComboBox<Landmark> campusFromCombo = new JComboBox<>();
+    private final JComboBox<Landmark> campusToCombo = new JComboBox<>();
+    private boolean suppressCampusEvents = false;
+    private final List<String> extraCsvMapPaths = new ArrayList<>();
 
     public MainFrame() {
         UiTheme.applyGlobalDefaults();
@@ -64,7 +76,7 @@ public class MainFrame extends JFrame {
         });
 
         // Top Studio Header Bar
-        JPanel topBar = new JPanel(new BorderLayout(12, 0));
+        JPanel topBar = new JPanel(new BorderLayout(12, 4));
         topBar.setBackground(UiTheme.BG_PANEL);
         topBar.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, UiTheme.BORDER),
@@ -85,15 +97,18 @@ public class MainFrame extends JFrame {
         lblPreset.setFont(UiTheme.FONT_SMALL);
         lblPreset.setForeground(UiTheme.TEXT_MUTED);
 
-        String[] presets = {
+        List<String> presetItems = new ArrayList<>(Arrays.asList(
             "Morioh Town Streets (25x40)",
             "Detour Demo: (0,0)->(4,0) Open (Cost 4)",
             "Detour Demo: Block (2,0) -> Detour Cost 6",
             "Weighted Swamp Detour (Grass=1 vs Water=4)",
             "No-Path Sealed Fortress (Unreachable)",
-            "Identical Start & Goal (0-Cost Check)"
-        };
-        presetCombo = new JComboBox<>(presets);
+            "Identical Start & Goal (0-Cost Check)",
+            "VNU-HCM Urban Area - Khu đô thị ĐHQG (500x500)"
+        ));
+        discoverExtraCsvScenarios(presetItems);
+
+        presetCombo = new JComboBox<>(presetItems.toArray(new String[0]));
         UiTheme.styleComboBox(presetCombo);
         presetCombo.addActionListener(e -> {
             if (!suppressComboEvents) {
@@ -131,8 +146,12 @@ public class MainFrame extends JFrame {
         actionsBox.add(btnIo);
         actionsBox.add(btnBench);
 
+        // Secondary Campus Route Sub-Bar (shown automatically on landmark scenarios)
+        buildCampusRouteBar();
+
         topBar.add(brandBox, BorderLayout.WEST);
         topBar.add(actionsBox, BorderLayout.EAST);
+        topBar.add(campusRouteBar, BorderLayout.SOUTH);
 
         add(topBar, BorderLayout.NORTH);
         add(controlPanel, BorderLayout.WEST);
@@ -171,6 +190,7 @@ public class MainFrame extends JFrame {
     public EvidencePanel getEvidencePanel() { return evidencePanel; }
 
     private void onMapEditedFromCanvas() {
+        syncCampusSelectionFromEndpoints();
         evidencePanel.refresh();
     }
 
@@ -261,9 +281,156 @@ public class MainFrame extends JFrame {
         mapPanel.setSearchStepLimit(-1);
     }
 
+    private void discoverExtraCsvScenarios(List<String> presetItems) {
+        String[] dirs = {"assets/maps", "../assets/maps", "map-scan/assets/maps"};
+        File foundDir = null;
+        for (String d : dirs) {
+            File f = new File(d);
+            if (f.exists() && f.isDirectory()) {
+                foundDir = f;
+                break;
+            }
+        }
+        if (foundDir == null) return;
+        File[] files = foundDir.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".csv"));
+        if (files == null) return;
+        Arrays.sort(files, Comparator.comparing(File::getName));
+        for (File f : files) {
+            String lower = f.getName().toLowerCase(Locale.ROOT);
+            if (lower.equals("khu_do_thi_dhqg_500x500.csv")
+                    || lower.equals("universities.csv")) {
+                continue;
+            }
+            extraCsvMapPaths.add("assets/maps/" + f.getName());
+            presetItems.add("Custom Map: " + f.getName());
+        }
+    }
+
+    private void buildCampusRouteBar() {
+        campusRouteBar.setOpaque(false);
+        campusRouteBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, UiTheme.BORDER),
+                BorderFactory.createEmptyBorder(6, 2, 0, 2)
+        ));
+
+        JLabel title = new JLabel("Campus Route:");
+        title.setFont(UiTheme.FONT_BOLD);
+        title.setForeground(UiTheme.ACCENT_CYAN);
+
+        JLabel lblFrom = new JLabel("From (Start):");
+        lblFrom.setFont(UiTheme.FONT_SMALL);
+        lblFrom.setForeground(UiTheme.TEXT_MUTED);
+
+        UiTheme.styleComboBox(campusFromCombo);
+        campusFromCombo.addActionListener(e -> {
+            if (!suppressCampusEvents) applySelectedCampusRoute();
+        });
+
+        JLabel arrow = new JLabel("→");
+        arrow.setFont(UiTheme.FONT_BOLD);
+        arrow.setForeground(UiTheme.TEXT_PRIMARY);
+
+        JLabel lblTo = new JLabel("To (Goal):");
+        lblTo.setFont(UiTheme.FONT_SMALL);
+        lblTo.setForeground(UiTheme.TEXT_MUTED);
+
+        UiTheme.styleComboBox(campusToCombo);
+        campusToCombo.addActionListener(e -> {
+            if (!suppressCampusEvents) applySelectedCampusRoute();
+        });
+
+        JButton btnSwap = UiTheme.createActionButton("⇄ Swap", UiTheme.BG_CARD, UiTheme.ACCENT_AMBER);
+        btnSwap.addActionListener(e -> {
+            Landmark from = (Landmark) campusFromCombo.getSelectedItem();
+            Landmark to = (Landmark) campusToCombo.getSelectedItem();
+            if (from != null && to != null) {
+                suppressCampusEvents = true;
+                campusFromCombo.setSelectedItem(to);
+                campusToCombo.setSelectedItem(from);
+                suppressCampusEvents = false;
+                applySelectedCampusRoute();
+            }
+        });
+
+        JLabel hint = new JLabel("Alt+Click pin: Start • Double-Click pin: Goal");
+        hint.setFont(UiTheme.FONT_SMALL);
+        hint.setForeground(UiTheme.TEXT_DIM);
+
+        campusRouteBar.add(title);
+        campusRouteBar.add(lblFrom);
+        campusRouteBar.add(campusFromCombo);
+        campusRouteBar.add(arrow);
+        campusRouteBar.add(lblTo);
+        campusRouteBar.add(campusToCombo);
+        campusRouteBar.add(btnSwap);
+        campusRouteBar.add(Box.createHorizontalStrut(8));
+        campusRouteBar.add(hint);
+        campusRouteBar.setVisible(false);
+    }
+
+    private void applySelectedCampusRoute() {
+        Landmark from = (Landmark) campusFromCombo.getSelectedItem();
+        Landmark to = (Landmark) campusToCombo.getSelectedItem();
+        if (from == null || to == null) return;
+        stopSearchWaveIfRunning();
+        boolean allowSame = (from == to);
+        map.setStart(from.roadRow, from.roadCol, allowSame);
+        map.setGoal(to.roadRow, to.roadCol, allowSame);
+        if (engine.getMode() != SimulationEngine.Mode.SINGLE_NPC) {
+            engine.setMode(SimulationEngine.Mode.SINGLE_NPC);
+            controlPanel.syncModeToggle();
+        } else {
+            engine.initSingleAgent(true);
+        }
+        mapPanel.setSearchResult(engine.getLastPrimaryResult());
+        SearchResult res = engine.getLastPrimaryResult();
+        String costDesc = res.hasPath() ? ("Optimal cost = " + res.totalCost) : "NO PATH";
+        engine.logEvent("Campus Route: " + from.name + " -> " + to.name + " (" + costDesc + ")");
+        evidencePanel.refresh();
+    }
+
+    private void refreshCampusRouteBar() {
+        List<Landmark> landmarks = map.getLandmarks();
+        suppressCampusEvents = true;
+        campusFromCombo.removeAllItems();
+        campusToCombo.removeAllItems();
+        for (Landmark lm : landmarks) {
+            campusFromCombo.addItem(lm);
+            campusToCombo.addItem(lm);
+        }
+        suppressCampusEvents = false;
+        syncCampusSelectionFromEndpoints();
+        boolean show = !landmarks.isEmpty();
+        if (campusRouteBar.isVisible() != show) {
+            campusRouteBar.setVisible(show);
+            revalidate();
+        }
+    }
+
+    private void syncCampusSelectionFromEndpoints() {
+        List<Landmark> landmarks = map.getLandmarks();
+        if (landmarks.isEmpty()) return;
+        suppressCampusEvents = true;
+        for (Landmark lm : landmarks) {
+            if (lm.roadRow == map.startR && lm.roadCol == map.startC) {
+                campusFromCombo.setSelectedItem(lm);
+            }
+            if (lm.roadRow == map.goalR && lm.roadCol == map.goalC) {
+                campusToCombo.setSelectedItem(lm);
+            }
+        }
+        suppressCampusEvents = false;
+    }
+
     public void applySelectedPreset(int index) {
         stopSearchWaveIfRunning();
         if (isPlaying) togglePlayPause();
+
+        if (index >= 0 && index < presetCombo.getItemCount() && presetCombo.getSelectedIndex() != index) {
+            suppressComboEvents = true;
+            presetCombo.setSelectedIndex(index);
+            suppressComboEvents = false;
+        }
 
         switch (index) {
             case 0 -> {
@@ -293,7 +460,22 @@ public class MainFrame extends JFrame {
                 map.setGoal(5, 7, true);
                 engine.logEvent("Loaded Scenario: Identical Start & Goal (7,5) -> Expected Cost = 0");
             }
+            case 6 -> {
+                map.loadDhQgScenario();
+                engine.logEvent("Loaded Scenario: VNU-HCM Urban Area (500x500) — 6 university landmarks loaded");
+            }
+            default -> {
+                int extraIdx = index - 7;
+                if (extraIdx >= 0 && extraIdx < extraCsvMapPaths.size()) {
+                    String path = extraCsvMapPaths.get(extraIdx);
+                    map.loadFromCsvFile(path);
+                    engine.logEvent("Loaded Custom CSV Scenario: " + path + " (" + map.rows + "x" + map.cols + ")");
+                }
+            }
         }
+
+        syncSizeComboDisplay();
+        refreshCampusRouteBar();
 
         if (engine.getMode() == SimulationEngine.Mode.SINGLE_NPC) {
             engine.initSingleAgent(true);
@@ -303,6 +485,18 @@ public class MainFrame extends JFrame {
         mapPanel.fitToViewport();
         mapPanel.setSearchResult(engine.getLastPrimaryResult());
         evidencePanel.refresh();
+    }
+
+    private void syncSizeComboDisplay() {
+        String label = (map.rows == 8 && map.cols == 12) ? "12x8" : (map.rows + "x" + map.cols);
+        suppressComboEvents = true;
+        for (int i = 0; i < sizeCombo.getItemCount(); i++) {
+            if (label.equals(sizeCombo.getItemAt(i))) {
+                sizeCombo.setSelectedIndex(i);
+                break;
+            }
+        }
+        suppressComboEvents = false;
     }
 
     private void applyGridResize(String spec) {
@@ -322,6 +516,7 @@ public class MainFrame extends JFrame {
         if (r >= 50) {
             map.generateRandomTerrain(0.20, 0.14, System.nanoTime());
         }
+        refreshCampusRouteBar();
         if (engine.getMode() == SimulationEngine.Mode.SINGLE_NPC) {
             engine.initSingleAgent(true);
         } else {
@@ -336,6 +531,7 @@ public class MainFrame extends JFrame {
     private void randomizeCurrentMap() {
         stopSearchWaveIfRunning();
         map.generateRandomTerrain(0.22, 0.14, System.nanoTime());
+        refreshCampusRouteBar();
         if (engine.getMode() == SimulationEngine.Mode.SINGLE_NPC) {
             engine.initSingleAgent(true);
         } else {
@@ -349,6 +545,7 @@ public class MainFrame extends JFrame {
     private void clearCurrentMap() {
         stopSearchWaveIfRunning();
         map.reset();
+        refreshCampusRouteBar();
         if (engine.getMode() == SimulationEngine.Mode.SINGLE_NPC) {
             engine.initSingleAgent(true);
         } else {
@@ -433,6 +630,7 @@ public class MainFrame extends JFrame {
         btnApply.addActionListener(e -> {
             try {
                 map.loadFromText(editor.getText());
+                refreshCampusRouteBar();
                 if (engine.getMode() == SimulationEngine.Mode.SINGLE_NPC) {
                     engine.initSingleAgent(true);
                 } else {

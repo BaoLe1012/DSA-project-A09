@@ -6,11 +6,13 @@ Interactive Dynamic Graph Pathfinding Sandbox.
 
 ```text
 map-scan/
-├── assets/                          # Game sprites (grass, water, stone, start, goal)
+├── assets/                          # Terrain sprites & university campus logos (iu, uit, us, ut, ussh, uel)
+│   └── maps/                        # 500x500 campus CSV maps & universities.csv landmark coordinates
 ├── run.sh / run.bat                 # One-click compile & launch scripts (Linux/macOS/Windows)
 └── src/
     ├── model/
     │   ├── Terrain.java             # Terrain types & integer weights (Grass=1, Water=4, Stone=Blocked)
+    │   ├── Landmark.java            # Campus landmark metadata, logo caching, & road coordinate snapping
     │   ├── GridMap.java             # Dynamic grid (resize up to 500x500, block/unblock, ASCII & CSV I/O)
     │   ├── Agent.java               # Reactive NPC agent (smooth position, goal, active route, replan state)
     │   └── SearchResult.java        # Search output (path, visited order, frontier/considered, g/h/f scores)
@@ -25,11 +27,11 @@ map-scan/
     │   └── BenchmarkRunner.java     # Automated correctness checks + 50x50 to 500x500 stress benchmarks
     └── ui/
         ├── UiTheme.java             # Dark Game-Studio Swing theme & custom rounded components
-        ├── MapPanel.java            # Auto-scaling & zoomable 2D game canvas with sprite caching & HUD
+        ├── MapPanel.java            # Auto-scaling & zoomable 2D canvas with 500x500 raster cache & logo pins
         ├── ControlPanel.java        # Unified controls for Single-NPC, 20-100 Swarm, & step-by-step search
         ├── EvidencePanel.java       # Live telemetry cards, frame-budget sparkline, & replan trace console
         ├── BenchmarkDialog.java     # Visual verification & 500x500 Oracle benchmark window
-        └── MainFrame.java           # Main studio window, presets, keyboard shortcuts, & ASCII/CSV modal
+        └── MainFrame.java           # Main studio window, campus route bar, presets, & ASCII/CSV modal
 ```
 
 ## Quick Start
@@ -43,12 +45,18 @@ map-scan/
 - **Manual CLI**:
   ```bash
   mkdir -p bin
-  javac -d bin $(find src -name "*.java")
+  javac -encoding UTF-8 -d bin $(find src -name "*.java")
   java -cp bin ui.MainFrame
   ```
 
+## Adding More Maps
+
+- **Drop-in CSV Scenarios**: Place any `.csv` terrain grid (`-1` = Stone/Blocked, `1` = Grass/Road, `4` = Water, optional `S` / `G`) inside `assets/maps/` and relaunch — it automatically appears in the **Scenario** dropdown.
+- **Live Import / Export**: Click **ASCII / CSV Map** in the top bar to open, edit, or save `.csv` and ASCII maps at runtime.
+
 ## Controls & Shortcuts
 
+- **Campus Scenarios (`500x500`)**: Pick **From (Start)** and **To (Goal)** universities in the **Campus Route** bar, or **Alt+Click** a campus logo pin to set Start and **Double-Click** a pin to set Goal
 - **Left-Click / Drag**: Paint active terrain (`Stone`, `Water`, `Grass`) or drag `Start (S)` / `Goal (G)` directly on the canvas
 - **Right-Click / Drag**: Quick-unblock / erase obstacles back to `Grass (Cost 1)`
 - **Mouse Wheel**: Smooth zoom centered on cursor (`Shift + Drag` or Middle-Mouse to pan; `F` to Fit View)
