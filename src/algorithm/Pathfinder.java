@@ -1,8 +1,9 @@
 package algorithm;
 
-import model.*;
 import java.awt.Point;
 import java.util.*;
+
+import model.*;
 
 public class Pathfinder {
     private static final int[][] DIRS = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};

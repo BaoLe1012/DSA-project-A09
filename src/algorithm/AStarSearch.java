@@ -1,11 +1,11 @@
 package algorithm;
 
+import java.awt.Point;
+import java.util.*;
+
 import model.GridMap;
 import model.SearchResult;
 import model.Terrain;
-
-import java.awt.Point;
-import java.util.*;
 
 /** A* search using Manhattan distance and the project's custom BinaryMinHeap. */
 public class AStarSearch implements PathfindingStrategy {
